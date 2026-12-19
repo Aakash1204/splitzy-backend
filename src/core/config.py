@@ -36,7 +36,7 @@ class Settings(BaseSettings):
     # Mail / FastMail SMTP Configuration
     MAIL_USERNAME: str = Field(default="", validation_alias="MAIL_USERNAME")
     MAIL_PASSWORD: str = Field(default="", validation_alias="MAIL_PASSWORD")
-    MAIL_FROM: str = Field(default="noreply@splitzy.com", validation_alias="MAIL_FROM")
+    MAIL_FROM: str = Field(default="", validation_alias="MAIL_FROM")
     MAIL_PORT: int = Field(default=587, validation_alias="MAIL_PORT")
     MAIL_SERVER: str = Field(default="smtp.gmail.com", validation_alias="MAIL_SERVER")
     MAIL_STARTTLS: bool = Field(default=True, validation_alias="MAIL_STARTTLS")
