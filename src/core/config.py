@@ -33,6 +33,17 @@ class Settings(BaseSettings):
     # Optional Gemini API Key for financial intelligence
     GEMINI_API_KEY: str | None = Field(default=None, validation_alias="GEMINI_API_KEY")
 
+    # Mail / FastMail SMTP Configuration
+    MAIL_USERNAME: str = Field(default="", validation_alias="MAIL_USERNAME")
+    MAIL_PASSWORD: str = Field(default="", validation_alias="MAIL_PASSWORD")
+    MAIL_FROM: str = Field(default="noreply@splitzy.com", validation_alias="MAIL_FROM")
+    MAIL_PORT: int = Field(default=587, validation_alias="MAIL_PORT")
+    MAIL_SERVER: str = Field(default="smtp.gmail.com", validation_alias="MAIL_SERVER")
+    MAIL_STARTTLS: bool = Field(default=True, validation_alias="MAIL_STARTTLS")
+    MAIL_SSL_TLS: bool = Field(default=False, validation_alias="MAIL_SSL_TLS")
+    MAIL_FROM_NAME: str = Field(default="The Splitzy Team", validation_alias="MAIL_FROM_NAME")
+    SUPPRESS_SEND: int = Field(default=0, validation_alias="SUPPRESS_SEND")
+
     # Allowed CORS Origins for React Native, Expo, and Web
     CORS_ORIGINS: List[str] = [
         "http://localhost:3000",

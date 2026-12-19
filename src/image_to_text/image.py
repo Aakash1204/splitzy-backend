@@ -42,23 +42,40 @@ class StatementMeta(BaseModel):
     period_label: str = Field(
         description="Human readable period label, e.g. October 2024",
     )
+    month_short: str = Field(
+        default="October",
+        description="Month name or badge, e.g. October",
+    )
 
 
-class MonthlyCashFlow(BaseModel):
-    status: str = Field(
-        description="Cashflow status: 'SURPLUS', 'DEFICIT', or 'BALANCED'",
+class PeakSpend(BaseModel):
+    date: str = Field(
+        description="Date of peak daily spend in YYYY-MM-DD format, e.g. 2024-10-14",
     )
-    income: float = Field(
-        description="Total credited / income amount in the period",
+    date_label: str = Field(
+        description="Formatted date label, e.g. Oct 14",
     )
-    expenses: float = Field(
+    amount: float = Field(
+        description="Highest spending amount recorded on peak date",
+    )
+
+
+class MonthlyExpenses(BaseModel):
+    debit_count: int = Field(
+        description="Total number of debit / outflow transactions",
+    )
+    total_outflow: float = Field(
         description="Total debited / expenditure amount in the period",
     )
-    net_savings: float = Field(
-        description="Net savings (income - expenses)",
+    source_note: str = Field(
+        default="Recorded across statement",
+        description="Descriptive source or coverage note",
     )
-    net_savings_rate: float = Field(
-        description="Savings rate percentage ((net_savings / income) * 100), rounded to 1 decimal",
+    daily_average: float = Field(
+        description="Average daily outflow (total_outflow / days)",
+    )
+    peak_spend: PeakSpend = Field(
+        description="Peak daily spending details",
     )
 
 
@@ -73,7 +90,7 @@ class CategoryItem(BaseModel):
         description="Total spend amount allocated to this category",
     )
     percentage: float = Field(
-        description="Percentage of total spending for this category, rounded to 1 decimal",
+        description="Percentage of total spending for this category, rounded or integer",
     )
     color_hex: str = Field(
         default="#8EC5FC",
@@ -85,7 +102,7 @@ class CategoryBreakdown(BaseModel):
     active_buckets_count: int = Field(
         description="Total count of active spending categories",
     )
-    total_spent: float = Field(
+    total_outflow: float = Field(
         description="Total expenditure amount across all categories",
     )
     budget_limit: Optional[float] = Field(
@@ -98,6 +115,42 @@ class CategoryBreakdown(BaseModel):
     )
     categories: List[CategoryItem] = Field(
         description="List of individual categorized expenses",
+    )
+
+
+class MerchantItem(BaseModel):
+    rank: int = Field(
+        description="Rank index starting at 1 for top merchant",
+    )
+    merchant_id: str = Field(
+        description="Normalized merchant id, e.g. m_swiggy, m_blinkit, m_uber",
+    )
+    name: str = Field(
+        description="Merchant display name, e.g. Swiggy, Blinkit, Uber",
+    )
+    icon_key: str = Field(
+        default="receipt",
+        description="UI icon key: 'utensils', 'shopping_bag', 'coffee', 'car', 'ticket', 'receipt'",
+    )
+    visit_count: int = Field(
+        description="Total count of transactions at this merchant",
+    )
+    total_amount: float = Field(
+        description="Total outflow amount spent at this merchant",
+    )
+
+
+class TopMerchants(BaseModel):
+    period_badge: str = Field(
+        default="October",
+        description="Period badge name, e.g. October",
+    )
+    sort_by: str = Field(
+        default="OUTFLOW_VOLUME",
+        description="Sorting criterion",
+    )
+    items: List[MerchantItem] = Field(
+        description="Top merchants ranked by total outflow volume",
     )
 
 
@@ -127,7 +180,7 @@ class SpendingTrends(BaseModel):
         description="Display label, e.g. 'Trailing 6 Months'",
     )
     available_ranges: List[str] = Field(
-        default_factory=lambda: ["3M", "6M", "12M"],
+        default_factory=lambda: ["3M", "6M"],
         description="List of available range filters",
     )
     highlighted_amount: float = Field(
@@ -140,8 +193,9 @@ class SpendingTrends(BaseModel):
 
 class BankStatementAnalysisResponse(BaseModel):
     meta: StatementMeta
-    monthly_cash_flow: MonthlyCashFlow
+    monthly_expenses: MonthlyExpenses
     category_breakdown: CategoryBreakdown
+    top_merchants: TopMerchants
     spending_trends: SpendingTrends
 
 
@@ -149,7 +203,7 @@ class BankStatementAnalysisResponse(BaseModel):
 # LLM Initialization
 # ============================================================================
 
-model_name = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+model_name = os.getenv("GEMINI_MODEL", "gemini-1.5-flash")
 llm = ChatGoogleGenerativeAI(model=model_name, temperature=0.1)
 
 try:
@@ -167,31 +221,43 @@ You MUST produce output following these specifications:
    - currency_symbol: currency symbol (e.g. "₹", "$")
    - period: "YYYY-MM"
    - period_label: "Month YYYY" (e.g. "October 2024")
+   - month_short: Month name (e.g. "October")
 
-2. monthly_cash_flow:
-   - status: "SURPLUS" if income > expenses else "DEFICIT" (or "BALANCED" if equal)
-   - income: total credits / deposits
-   - expenses: total debits / withdrawals
-   - net_savings: income - expenses
-   - net_savings_rate: (net_savings / income) * 100 if income > 0 else 0.0
+2. monthly_expenses:
+   - debit_count: total count of debit transactions in statement
+   - total_outflow: total sum of all debited amounts / expenses
+   - source_note: e.g. "Recorded across statement"
+   - daily_average: total_outflow divided by days in month (rounded to 1 decimal or int)
+   - peak_spend: { "date": "YYYY-MM-DD", "date_label": "Mmm DD" (e.g. "Oct 14"), "amount": highest spend amount on a single day or transaction }
 
 3. category_breakdown:
-   - active_buckets_count: count of active categories
-   - total_spent: total expense sum
-   - budget_limit: realistic target budget (e.g., 10-20% above total_spent)
-   - budget_status: "IN_BUDGET" if total_spent <= budget_limit else "OVER_BUDGET"
+   - active_buckets_count: count of active spending categories
+   - total_outflow: total spent across all categories
+   - budget_limit: realistic target budget (e.g., 10-20% above total_outflow)
+   - budget_status: "IN_BUDGET" if total_outflow <= budget_limit else "OVER_BUDGET"
    - categories: list of categories with:
      * id: snake_case (e.g., "food", "rent_bills", "travel", "shopping", "other_utilities_subscriptions", "healthcare", "entertainment")
      * name: Title Case (e.g., "Food", "Rent/Bills", "Travel", "Shopping", "Other Utilities & Subscriptions")
      * amount: total spent in that category
-     * percentage: (amount / total_spent) * 100
+     * percentage: (amount / total_outflow) * 100
      * color_hex: modern vibrant hex colors like "#B8A9FA", "#8EC5FC", "#6EE7B7", "#FCA5A5", "#FDE047", "#FDA4AF", "#C084FC"
 
-4. spending_trends:
+4. top_merchants:
+   - period_badge: Month name (e.g. "October")
+   - sort_by: "OUTFLOW_VOLUME"
+   - items: ranked list of top merchants (ranks 1 to 5) by total expenditure:
+     * rank: 1, 2, 3, etc.
+     * merchant_id: prefix with "m_" and snake_case name (e.g. "m_swiggy", "m_blinkit", "m_uber")
+     * name: Merchant display name (e.g. "Swiggy", "Blinkit", "Uber", "Blue Tokai", "BookMyShow")
+     * icon_key: select one of: "utensils" (food/restaurants), "shopping_bag" (groceries/retail/quick-commerce), "coffee" (cafe/beverages), "car" (cabs/transit), "ticket" (entertainment/movies), "receipt" (bills/general)
+     * visit_count: number of transactions for this merchant
+     * total_amount: total sum spent at this merchant
+
+5. spending_trends:
    - range: "6M"
    - range_label: "Trailing 6 Months"
-   - available_ranges: ["3M", "6M", "12M"]
-   - highlighted_amount: current month total expense
+   - available_ranges: ["3M", "6M"]
+   - highlighted_amount: current month total_outflow
    - data_points: a 6-month trailing sequence culminating in the current statement period.
      If the statement only covers the current month, realistically project/interpolate the preceding 5 months matching typical seasonal spending so the UI trend graph displays 6 continuous data points. Mark the current month with is_current: true, and all previous with is_current: false.
 """
@@ -250,7 +316,7 @@ async def _run_llm_extraction(messages: list) -> BankStatementAnalysisResponse:
     "/api/extract",
     response_model=BankStatementAnalysisResponse,
     summary="Extract structured bank statement analysis from PDF or Image",
-    description="Upload a bank statement PDF or Image. Returns full financial metadata, monthly cash flow, category breakdown, and 6M trends matching the Pydantic schema.",
+    description="Upload a bank statement PDF or Image. Returns meta, monthly_expenses, category_breakdown, top_merchants, and spending_trends matching the Pydantic schema.",
 )
 @router.post(
     "/extract",
@@ -268,7 +334,7 @@ async def extract_bank_statement(
     - Reads file bytes asynchronously in memory.
     - If PDF: extracts text via pypdf (or passes inline media if image-scanned).
     - If Image (JPEG, PNG, WEBP): base64 encodes and sends to Gemini Vision.
-    - Returns structured Pydantic response with cash flow, categories, and trends.
+    - Returns structured Pydantic response with monthly expenses, categories, top merchants, and trends.
     """
     file_bytes = await file.read()
     if not file_bytes:

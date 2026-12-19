@@ -1,10 +1,11 @@
 import uuid
 from fastapi import HTTPException, status
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.security import create_access_token, hash_password, verify_password
 from src.users.models import User
+from src.users.otp_service import OTPService
 from src.users.schemas import UserLoginRequest, UserRegisterRequest
 
 
@@ -101,3 +102,65 @@ class UserService:
         )
         result = await db.execute(stmt)
         return list(result.scalars().all())
+
+    @staticmethod
+    async def request_password_reset(db: AsyncSession, email: str) -> tuple[User, str]:
+        """
+        Finds user by registered email. If found, generates a 6-digit OTP and returns the user object and OTP.
+        """
+        stmt = select(User).where(func.lower(User.email) == email.lower())
+        result = await db.execute(stmt)
+        user = result.scalar_one_or_none()
+
+        if not user:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"No registered account found with email '{email}'.",
+            )
+
+        # Generate and cache 6-digit OTP with 10-minute validity
+        otp = OTPService.generate_and_store_otp(email=user.email, ttl_minutes=10)
+        return user, otp
+
+    @staticmethod
+    def verify_password_reset_otp(email: str, otp: str) -> bool:
+        """
+        Verifies the 6-digit OTP for the given email.
+        """
+        is_valid = OTPService.verify_otp(email=email, otp=otp)
+        if not is_valid:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid or expired OTP. Please verify the code or request a new one.",
+            )
+        return True
+
+    @staticmethod
+    async def reset_password(db: AsyncSession, email: str, new_password: str) -> User:
+        """
+        Updates the user's password in the database after OTP verification.
+        """
+        if not OTPService.is_verified(email):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="OTP has not been verified for this email. Please verify OTP first before resetting password.",
+            )
+
+        stmt = select(User).where(func.lower(User.email) == email.lower())
+        result = await db.execute(stmt)
+        user = result.scalar_one_or_none()
+
+        if not user:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="User account not found.",
+            )
+
+        # Update password hash
+        user.password_hash = hash_password(new_password)
+        await db.commit()
+        await db.refresh(user)
+
+        # Clean up OTP record
+        OTPService.clear(email)
+        return user

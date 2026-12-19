@@ -56,3 +56,65 @@ class AuthResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     user: UserProfileResponse
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr = Field(..., description="Registered email address")
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, v: str) -> str:
+        return v.strip().lower()
+
+
+class ForgotPasswordResponse(BaseModel):
+    username: str = Field(..., description="Registered username")
+    full_name: str = Field(..., description="User full name")
+    fullname: str = Field(..., description="Alias for frontend compatibility")
+    email: str = Field(..., description="Registered email address")
+    message: str = Field(
+        default="A 6-digit OTP has been sent to your registered email address",
+        description="Informational status message",
+    )
+
+
+class VerifyOTPRequest(BaseModel):
+    email: EmailStr = Field(..., description="Registered email address")
+    otp: str = Field(..., min_length=6, max_length=6, description="6-digit verification code")
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, v: str) -> str:
+        return v.strip().lower()
+
+    @field_validator("otp")
+    @classmethod
+    def clean_otp(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned.isdigit() or len(cleaned) != 6:
+            raise ValueError("OTP must be exactly 6 digits")
+        return cleaned
+
+
+class VerifyOTPResponse(BaseModel):
+    success: bool = Field(default=True, description="Verification success indicator")
+    verified: bool = Field(default=True, description="Verification flag")
+    message: str = Field(default="OTP verified successfully", description="Status message")
+
+
+class ResetPasswordRequest(BaseModel):
+    email: EmailStr = Field(..., description="Registered email address")
+    new_password: str = Field(..., min_length=6, max_length=128, description="New password")
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, v: str) -> str:
+        return v.strip().lower()
+
+
+class ResetPasswordResponse(BaseModel):
+    success: bool = Field(default=True, description="Success status flag")
+    message: str = Field(
+        default="Password has been updated successfully",
+        description="Confirmation message",
+    )
